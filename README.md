@@ -10,9 +10,15 @@ added here without coupling their implementation to the main API process.
 - `rav_idp_process_and_ingest`: runs RaV-IDP on a local document and writes entity records to JSON.
 - `rav_idp_get_document_fidelity`: runs RaV-IDP and returns document-level fidelity metrics.
 - `analyse`: runs Python/pandas analysis code inside an E2B sandbox.
+- **Data tools** (11): `import_file`, `fetch_dataset`, `save_dataset`, `list_datasets`, `read_dataset`, `summarise_dataset`,
+  `series_statistics`, `draw_chart`, `create_workbook`, `open_workbook`, `download_workbook` - see
+  [Data Tools](#data-tools) below.
 - `calculate`: safe mathematical expression evaluator.
 - `web_search`: Tavily-backed web search.
 - `fetch_webpage`: simple readable-text extraction for webpages.
+- **Excel tools** (34 tools across `formatting`, `formulas`, `pivots`, `charts`,
+  `macros`, `whatif`, `forecast`, plus read-only profiling primitives) - see
+  [Excel Tools](#excel-tools) below.
 
 ## Shutdown
 
@@ -45,6 +51,82 @@ Set these values in `.env` or the process environment:
 - `RAV_IDP_MODE`: `full`, `gate_only`, or `no_rav`.
 - `RAV_IDP_OUTPUT_DIR`: where RaV-IDP JSON outputs are written.
 - `E2B_API_KEY`: required for `analyse`.
+- `DATA_STORAGE_ROOT`: where tables are kept. A workspace is removed 14 days after its last use.
+- `EXCEL_SOFFICE_BINARY`, `EXCEL_STORAGE_ROOT`, `EXCEL_SESSION_IDLE_TIMEOUT_SECONDS`:
+  see [Excel Tools](#excel-tools).
+
+## Data Tools
+
+Tables that stay on the server, so that a model passes on a name and not thousands of numbers.
+
+- `fetch_dataset` reads CSV, JSON, Excel and HTML tables from public addresses only (every redirect is checked), up to 40 MB.
+- `summarise_dataset`: high, low, first, last, average, sum or count per day, week, month, quarter or year.
+- `series_statistics`: growth, growth per year and deepest fall of several series over the same days.
+- `draw_chart` returns the chart as data (`line`, `area`, `bar`, `scatter`); the client draws it.
+- `create_workbook` writes tables to an Excel file for the Excel tools; `download_workbook` returns it as base64.
+- `analyse` finds the tables named in `datasets` as CSV files in its sandbox.
+
+- `import_file` puts an uploaded CSV or Excel file (base64) into a workspace; for the application, not for a model.
+
+Excel files with links to other files, macros, data connections or formulas such as `WEBSERVICE` are read as tables only
+and never opened in LibreOffice. The Excel tools refuse formulas that load from other files or addresses.
+
+Every tool takes a `workspace_id`. **The application must set it** and must not leave it to the model: it separates the users.
+This server has no sign-in, so keep it on a private address.
+
+Tools run in threads (`server/threads.py`), so one slow tool does not block the others. Excel tools run one after another.
+
+## Excel Tools
+
+Live, in-place Excel/Calc operations - the tool never reads a file, transforms
+data elsewhere, and writes a new file; every tool acts on a real, open workbook
+via a headless LibreOffice instance, exactly as a human using Excel would.
+
+**System prerequisite (not pip-installable):** LibreOffice Calc plus its Python
+UNO bridge must be installed at the OS level - this is what actually drives the
+live document, and it isn't a PyPI package (same shape as RaV-IDP's Tesseract
+requirement above). On Debian/Ubuntu:
+
+```bash
+sudo apt install libreoffice-calc libreoffice-script-provider-python
+```
+
+### Tool groups (34 tools, `server/tools/excel/`)
+
+| Module | Tools |
+| --- | --- |
+| `formatting.py` | number formats, font/fill/borders, alignment, merge, column/row size, freeze panes, formula-driven conditional formatting |
+| `formulas.py` | cell formulas, named ranges, sort, autofilter, find & replace, typed value/formula entry |
+| `pivots.py` | create/refresh pivot tables |
+| `charts.py` | create charts, change chart type |
+| `macros.py` | `run_macro_template` - runs one of a fixed, human-reviewed LibreOffice Basic template library by name + typed params. **There is no "source code" parameter anywhere in this module** - an agent cannot submit new macro logic through it, only invoke an existing reviewed template. |
+| `whatif.py` | Goal Seek, one/two-variable Data Tables, named Scenarios |
+| `forecast.py` | `FORECAST.LINEAR` formulas (live, recalculating) or a numpy-computed moving average (written back as values) |
+| `profiling.py` | read-only primitives (`excel_open_workbook`, `excel_list_sheets`, `excel_get_used_range`, `excel_get_range_values`, `excel_list_shapes`) called directly by the backend's ingestion pipeline - not meant for the agent's tool list |
+
+### Design constraints
+
+- **Docstring contract**: every tool's docstring must include `Description:`,
+  `Navigation Flow:`, `Keyboard Shortcut:`, and `Args:` sections - enforced at
+  import time by `contracts.py::excel_tool`, and re-checked as a CI doc-lint in
+  `tests/excel/test_tool_contract.py`.
+- **Closed function surface, no code execution**: no Excel tool - including the
+  macros module - ever accepts a code/expression/script parameter. This is a
+  deliberate contrast with this repo's own `analyse` tool (which *does* run
+  agent-supplied Python in a sandbox); Excel tools never do that.
+- **Stateless-from-the-caller's-view, stateful internally**: every tool takes
+  `workbook_id` as its first argument. `runtime.py` resolves that id to a live
+  LibreOffice session via `WorkbookSessionManager` (idle-timeout eviction,
+  version checkpoints) entirely inside this server process - callers never hold
+  engine state, even though the process does. This is a deliberate, documented
+  exception to this codebase's general "MCP tools are stateless" principle.
+
+### Testing
+
+`tests/excel/` runs all 70 tests against a real headless LibreOffice instance
+(no mocks) - fixtures are generated once via
+`python tests/excel/fixtures/make_fixtures.py`. Install test deps with
+`pip install -e ".[dev]"`.
 
 ## Data Analysis Tool Design
 

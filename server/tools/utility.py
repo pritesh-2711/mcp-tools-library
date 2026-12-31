@@ -11,11 +11,13 @@ import httpx
 from mcp.server.fastmcp import FastMCP
 
 from ..config import settings
+from .data.reading import DataError, download
 
 _TAVILY_BASE_URL = "https://api.tavily.com"
 _DEFAULT_SEARCH_DEPTH = "advanced"
 _DEFAULT_MAX_RESULTS = 5
-_FETCH_TIMEOUT_SECONDS = 15
+_FILE_PAGES = 12
+_LITTLE_TEXT = 600
 _MAX_CONTENT_CHARS = 8000
 
 _SAFE_MATH_GLOBALS: dict[str, Any] = {"__builtins__": {}}
@@ -34,6 +36,29 @@ def _get_tavily_api_key() -> str:
             "or the process environment."
         )
     return key
+
+
+def _linked_files(soup: Any, url: str) -> list[str]:
+    """PDF, Word, PowerPoint and Excel files that a page links to."""
+    from urllib.parse import urljoin
+
+    found: dict[str, str] = {}
+    for link in soup.find_all("a", href=True):
+        address = urljoin(url, link["href"].strip())
+        if re.search(r"\.(pdf|docx?|pptx?|xlsx?|csv)([?#]|$)", address, re.IGNORECASE):
+            found.setdefault(address, " ".join(link.get_text(" ", strip=True).split())[:100])
+    return [f"{text or 'file'}: {address}" for address, text in list(found.items())[:20]]
+
+
+def _document_text(data: bytes, url: str) -> str:
+    """The first pages of a file, each with its number."""
+    from .documents import files, reading
+
+    pages, count = reading.read(files.to_pdf(data, files.suffix_of(data, url)), f"1-{_FILE_PAGES}")
+    texts = [f"[Page {p.number}{', by text recognition' if p.by_ocr else ''}]\n{p.text or '(only pictures)'}" for p in pages]
+    if count > len(pages):
+        texts.append(f"[The file has {count} pages. Use open_document for the others.]")
+    return "\n\n".join(texts)
 
 
 def register_utility_tools(mcp: FastMCP) -> None:
@@ -119,43 +144,40 @@ def register_utility_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def fetch_webpage(url: str, max_chars: int = _MAX_CONTENT_CHARS) -> str:
-        """Fetch and extract readable text from a webpage."""
+        """Read a web page, or the text of a PDF, Word or PowerPoint file on the web.
+
+        For more than the first pages of a file, or for its pictures, use open_document.
+        """
 
         if not url.startswith(("http://", "https://")):
             return f"Invalid URL: {url!r}. URL must start with http:// or https://"
-        if url.lower().endswith(".pdf"):
-            return "This URL points to a PDF file. Download and process the PDF directly."
-
+        max_chars = min(max(max_chars, 1), 50000)
         try:
-            headers = {
-                "User-Agent": (
-                    "Mozilla/5.0 (compatible; ResearchAssistantMCP/1.0; "
-                    "+https://github.com/pritesh-2711/genai-poc-to-prod)"
-                )
-            }
-            with httpx.Client(timeout=_FETCH_TIMEOUT_SECONDS, follow_redirects=True) as client:
-                response = client.get(url, headers=headers)
-                response.raise_for_status()
-                html = response.text
-        except httpx.HTTPStatusError as exc:
-            return f"Failed to fetch page: HTTP {exc.response.status_code} at {url}"
-        except httpx.RequestError as exc:
-            return f"Failed to fetch page: {exc}"
+            data = download(url)
+        except DataError as exc:
+            return f"Failed to fetch page: {exc} ({url})"
 
-        try:
+        if data[:1024].lstrip().startswith(b"%PDF") or data[:2] == b"PK" or data[:4] == b"\xd0\xcf\x11\xe0":
+            try:
+                content = _document_text(data, url)
+            except DataError as exc:
+                return f"Failed to read the file: {exc} ({url})"
+        else:
             from bs4 import BeautifulSoup
 
-            soup = BeautifulSoup(html, "html.parser")
+            soup = BeautifulSoup(data, "html.parser")
+            linked = _linked_files(soup, url)
             for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
                 tag.decompose()
-            text = soup.get_text(separator="\n", strip=True)
-            lines = [line for line in text.splitlines() if line.strip()]
-            content = "\n".join(lines)
-        except ImportError:
-            content = re.sub(r"<[^>]+>", " ", html)
-            content = re.sub(r"\s+", " ", content).strip()
+            lines = soup.get_text(separator="\n", strip=True).splitlines()
+            content = "\n".join(line for line in lines if line.strip())
+            if len(content) < _LITTLE_TEXT:
+                content += ("\n\n[This page builds its content with scripts, so its text is missing here. Look for a file or "
+                            "another page with the same facts. find_web_pictures can still find its pictures.]")
+            if linked:
+                content = content[:max_chars] + "\n\n[Files linked on this page:]\n" + "\n".join(linked)
+                max_chars = len(content)
 
-        max_chars = min(max(max_chars, 1), 50000)
         if len(content) > max_chars:
             content = content[:max_chars] + f"\n\n[Truncated at {max_chars} characters]"
         if not content.strip():

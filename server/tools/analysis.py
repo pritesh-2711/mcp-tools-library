@@ -12,6 +12,8 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from ..config import settings
+from .data.reading import DataError
+from .data.tools import get_store
 
 logger = logging.getLogger(__name__)
 
@@ -72,12 +74,26 @@ def register_analysis_tools(mcp: FastMCP) -> None:
         python_code: str,
         dataset_csv: str | None = None,
         dataset_filename: str = "dataset.csv",
+        workspace_id: str | None = None,
+        datasets: list[str] | None = None,
     ) -> dict[str, Any]:
         """Run pandas-based EDA or analysis code inside an E2B sandbox.
 
-        Pass a concise question, executable Python analysis code, and optionally
-        CSV content. The sandbox has no access to the host filesystem.
+        Pass a concise question, executable Python analysis code, and the names of
+        datasets; each one is there as "<name>.csv" in the current folder. Small
+        data can be passed as CSV text instead. The sandbox has no access to the
+        host filesystem.
         """
+
+        files: dict[str, str] = {}
+        if datasets:
+            try:
+                if not workspace_id:
+                    raise DataError("Datasets need a workspace.")
+                paths = [get_store().csv_path(workspace_id, name) for name in datasets]
+                files = {path.name: path.read_text(encoding="utf-8") for path in paths}
+            except DataError as exc:
+                return {"ok": False, "error": str(exc)}
 
         if not settings.e2b_api_key and not os.getenv("E2B_API_KEY"):
             return {
@@ -119,6 +135,8 @@ def register_analysis_tools(mcp: FastMCP) -> None:
 
         try:
             with Sandbox.create(timeout=settings.e2b_analysis_timeout_seconds) as sandbox:
+                for name, text in files.items():
+                    sandbox.files.write(f"/home/user/{name}", text)
                 result = sandbox.run_code(
                     wrapped_code,
                     timeout=settings.e2b_analysis_timeout_seconds,

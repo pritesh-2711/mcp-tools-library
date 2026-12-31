@@ -25,10 +25,19 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
 
     rav_idp_mode: Literal["full", "gate_only", "no_rav"] = "full"
+    rav_idp_python: str = ""   # Python of another environment that has the packages of RaV-IDP
     rav_idp_output_dir: Path = Path(".mcp-data/rav-idp")
 
     e2b_api_key: str = ""
     e2b_analysis_timeout_seconds: int = 300
+
+    # Data tools: tables and workbooks, one folder per conversation.
+    data_storage_root: Path = Path(".mcp-data/workspaces")
+
+    # Excel tools: live LibreOffice UNO engine + workbook session management.
+    excel_soffice_binary: str = "soffice"
+    excel_storage_root: Path = Path(".mcp-data/excel")
+    excel_session_idle_timeout_seconds: int = 900
 
 
 settings = Settings()

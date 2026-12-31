@@ -7,6 +7,8 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential curl \
+    libreoffice-calc libreoffice-impress libreoffice-writer libreoffice-script-provider-python \
+    tesseract-ocr tesseract-ocr-hin fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md ./
