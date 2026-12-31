@@ -383,6 +383,11 @@ def import_file(workspace_id: str, filename: str, content: str) -> dict[str, Any
     except (binascii.Error, ValueError):
         raise DataError("The content is not base64.") from None
     filename, store = Path(filename).name, get_store()
+    book_name = filename
+    if data.startswith(b"\xd0\xcf\x11\xe0") and "Workbook".encode("utf-16-le") in data:   # an old Excel file
+        from ..documents.office import convert
+
+        data, book_name = convert(data, ".xls", "xlsx"), f"{Path(filename).stem}.xlsx"
     tables, source = read_tables(data), f"uploaded file {filename}"
     stem = _name_of(Path(filename).stem) or "table"
     written: list[Dataset] = []
@@ -410,7 +415,7 @@ def import_file(workspace_id: str, filename: str, content: str) -> dict[str, Any
                                       "Its tables can be used, also for a new workbook."
         else:
             with _BOOKS_LOCK:
-                result["workbook"] = _keep_book(workspace_id, filename, data)
+                result["workbook"] = _keep_book(workspace_id, book_name, data)
     return {**result, "tables": [describe(d) for d in written]}
 
 

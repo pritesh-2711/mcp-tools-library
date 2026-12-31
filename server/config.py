@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
 
     rav_idp_mode: Literal["full", "gate_only", "no_rav"] = "full"
+    rav_idp_python: str = ""   # Python of another environment that has the packages of RaV-IDP
     rav_idp_output_dir: Path = Path(".mcp-data/rav-idp")
 
     e2b_api_key: str = ""
