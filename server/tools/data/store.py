@@ -81,7 +81,8 @@ class DataStore:
     def save(self, workspace_id: str, name: str, table: Table, source: str) -> Dataset:
         """Save a table. One with the same name is replaced."""
         name, folder = _safe_name(name), self.folder(workspace_id)
-        numbers = [any(isinstance(r[i], (int, float)) for r in table.rows) for i in range(len(table.columns))]
+        numbers = [all(r[i] is None or isinstance(r[i], (int, float)) for r in table.rows)
+                   for i in range(len(table.columns))]
         with self._lock:
             with (folder / f"{name}.csv").open("w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
@@ -110,6 +111,15 @@ class DataStore:
         typed: list[list[Any]] = [
             [None if v == "" else to_number(v) if numbers[i] else v for i, v in enumerate(row)] for row in rows]
         return Dataset(safe, facts["source"], Table(columns, typed, facts["meta"], facts["notes"]))
+
+    def facts(self, workspace_id: str, name: str) -> dict[str, Any] | None:
+        """Source, meta and notes of a table without its rows, or None if there is no such table."""
+        path = self.folder(workspace_id) / f"{_safe_name(name)}.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+    def remove(self, workspace_id: str, name: str) -> None:
+        for suffix in ("csv", "json"):
+            (self.folder(workspace_id) / f"{_safe_name(name)}.{suffix}").unlink(missing_ok=True)
 
     def csv_path(self, workspace_id: str, name: str) -> Path:
         self.load(workspace_id, name)

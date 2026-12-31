@@ -8,6 +8,7 @@ copy of the data.
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,17 @@ def _stringify_for_input(value: Any) -> str:
     return str(value)
 
 
+_LOADS_FROM_ELSEWHERE = re.compile(
+    r"\b(?:WEBSERVICE|DDE|RTD)\s*\(|file:/|'\s*#|\[[^\]]*\.(?:xls|ods|csv)|https?://[^\"]*'\s*#", re.IGNORECASE)
+
+
+def _checked(text: Any) -> Any:
+    """Refuse formulas that read other files or addresses: the text of a sheet or page may have asked for them."""
+    if isinstance(text, str) and text.lstrip().startswith("=") and _LOADS_FROM_ELSEWHERE.search(text):
+        raise ExcelEngineError("Formulas that load data from other files or addresses are not allowed.")
+    return text
+
+
 class LibreOfficeUnoEngine(ExcelEngine):
     """Drives one live Calc document over a UNO socket connection."""
 
@@ -91,7 +103,8 @@ class LibreOfficeUnoEngine(ExcelEngine):
         path = Path(file_path).resolve()
         self._clear_stale_lock(path)
         url = uno.systemPathToFileUrl(str(path))
-        props = (_prop("Hidden", True),)
+        # 0 and 0: never update links to other files, never run macros
+        props = (_prop("Hidden", True), _prop("UpdateDocMode", 0), _prop("MacroExecutionMode", 0))
         self._doc = self._desktop.loadComponentFromURL(url, "_blank", 0, props)
         if self._doc is None:
             raise ExcelEngineError(f"Failed to open workbook: {file_path}")
@@ -195,10 +208,10 @@ class LibreOfficeUnoEngine(ExcelEngine):
         for row_offset, row in enumerate(values):
             for col_offset, value in enumerate(row):
                 cell = oSheet.getCellByPosition(addr.StartColumn + col_offset, addr.StartRow + row_offset)
-                cell.FormulaLocal = _stringify_for_input(value)
+                cell.FormulaLocal = _checked(_stringify_for_input(value))
 
     def set_formula(self, sheet: str, cell_ref: str, formula: str) -> None:
-        self._single_cell(sheet, cell_ref).FormulaLocal = formula
+        self._single_cell(sheet, cell_ref).FormulaLocal = _checked(formula)
 
     def get_formula(self, sheet: str, cell_ref: str) -> str:
         return self._single_cell(sheet, cell_ref).FormulaLocal
@@ -300,7 +313,7 @@ class LibreOfficeUnoEngine(ExcelEngine):
         cond_entries.clear()
         cond_entries.addNew((
             _prop("Operator", uno.Enum("com.sun.star.sheet.ConditionOperator", "FORMULA")),
-            _prop("Formula1", rule["formula"]),
+            _prop("Formula1", _checked(rule["formula"])),
             _prop("StyleName", style_name),
             _prop("SourcePosition", source_cell),
         ))

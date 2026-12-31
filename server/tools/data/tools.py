@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import functools
+import hashlib
+import re
+import threading
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -14,13 +18,15 @@ from typing_extensions import NotRequired, TypedDict
 
 from ...config import settings
 from . import compute
-from .reading import DataError, Table, download, read_table
+from .reading import DataError, Table, download, read_table, read_tables, why_not_open
 from .store import Dataset, DataStore
 
 _MAX_ROWS_SHOWN = 200
 _MAX_CELL = 80
+_MAX_VALUES = 12           # different texts of a column that are listed
 _MAX_POINTS = 400          # of one line in a chart
 _MAX_SERIES = 8
+_BOOKS_LOCK = threading.Lock()   # two uploads of the same name at the same time
 
 
 class Series(TypedDict):
@@ -53,7 +59,10 @@ def describe(data: Dataset) -> dict[str, Any]:
         elif filled and all(isinstance(v, str) for v in filled) and compute._is_day(filled[0]):
             fact |= {"type": "day", "min": min(filled), "max": max(filled)}
         else:
-            fact |= {"type": "text", "different": len(set(map(str, filled)))}
+            different = dict.fromkeys(map(str, filled))
+            fact |= {"type": "text", "different": len(different)}
+            if len(different) <= _MAX_VALUES:
+                fact["values"] = [v[:_MAX_CELL] for v in different]
         columns.append(fact)
     return {"dataset": data.name, "source": data.source, "rows": len(rows), "columns": columns,
             "about": data.table.meta, "notes": data.table.notes, "first_rows": _short(rows[:3]),
@@ -342,6 +351,73 @@ def create_workbook(workspace_id: str, name: str, datasets: list[str]) -> dict[s
         return _open_book(workspace_id, path)
 
 
+def _keep_book(workspace_id: str, filename: str, content: bytes) -> str:
+    """Put a copy of an uploaded Excel file with the workbooks. Nothing that is there is replaced."""
+    stem, digest = Path(filename).stem[:50], hashlib.sha256(content).hexdigest()
+    for number in range(1, 100):
+        path = _book_path(workspace_id, stem if number == 1 else f"{stem} ({number})")
+        mark = path.with_name(f".{path.stem}.upload")
+        if path.exists() and mark.is_file() and mark.read_text() == digest:
+            return path.name   # the same file; it may have been changed since, and stays so
+        if not path.exists():
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(content)
+            mark.write_text(digest)
+            return path.name
+    raise DataError("There are too many files with this name.")
+
+
+@_answers
+def import_file(workspace_id: str, filename: str, content: str) -> dict[str, Any]:
+    """Put an uploaded CSV or Excel file into a conversation. For the application, not for a model.
+
+    Every sheet becomes a dataset. Of an Excel file a copy is kept as a workbook, with its formulas and formats.
+
+    Args:
+        workspace_id: The conversation.
+        filename:     Name of the file.
+        content:      The file as base64.
+    """
+    try:
+        data = base64.b64decode(content, validate=True)
+    except (binascii.Error, ValueError):
+        raise DataError("The content is not base64.") from None
+    filename, store = Path(filename).name, get_store()
+    tables, source = read_tables(data), f"uploaded file {filename}"
+    stem = _name_of(Path(filename).stem) or "table"
+    written: list[Dataset] = []
+    for sheet, table in tables.items():
+        if not table.rows:
+            continue
+        wanted = stem if len(tables) == 1 else f"{stem[:30]}_{_name_of(sheet) or 'sheet'}"
+        table.meta = {"file": filename, **({"sheet": sheet} if sheet else {})}
+        name, number = wanted, 1
+        while name in {d.name for d in written} or (
+                (old := store.facts(workspace_id, name)) and old["source"] != source):   # a table from elsewhere stays
+            number += 1
+            name = f"{wanted[:55]}_{number}"
+        written.append(store.save(workspace_id, name, table, source))
+    if not written:
+        raise DataError("The file has no rows.")
+    for name in store.names(workspace_id):   # sheets that an earlier version of the file had
+        meta = (store.facts(workspace_id, name) or {}).get("meta", {})
+        if meta.get("file") == filename and "made_from" not in meta and name not in {d.name for d in written}:
+            store.remove(workspace_id, name)
+    result: dict[str, Any] = {"file": filename, "datasets": [d.name for d in written], "workbook": None}
+    if data.startswith(b"PK"):
+        if reason := why_not_open(data):
+            result["workbook_note"] = f"The file itself cannot be opened as a workbook here, because {reason}. " \
+                                      "Its tables can be used, also for a new workbook."
+        else:
+            with _BOOKS_LOCK:
+                result["workbook"] = _keep_book(workspace_id, filename, data)
+    return {**result, "tables": [describe(d) for d in written]}
+
+
+def _name_of(text: str) -> str:
+    return re.sub(r"[^\w-]+", "_", text.strip().lower()).strip("_")[:60]
+
+
 @_answers
 def open_workbook(workspace_id: str, name: str) -> dict[str, Any]:
     """Open a workbook that was made earlier in this conversation.
@@ -383,5 +459,6 @@ def download_workbook(workspace_id: str, name: str) -> dict[str, Any]:
 
 def register_data_tools(mcp: FastMCP) -> None:
     for tool in (fetch_dataset, save_dataset, list_datasets, read_dataset, summarise_dataset, series_statistics,
-                 draw_chart, create_workbook, open_workbook, download_workbook):
+                 draw_chart, create_workbook, open_workbook, download_workbook,
+                 import_file):
         mcp.tool()(tool)

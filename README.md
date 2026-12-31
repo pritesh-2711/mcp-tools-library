@@ -10,7 +10,7 @@ added here without coupling their implementation to the main API process.
 - `rav_idp_process_and_ingest`: runs RaV-IDP on a local document and writes entity records to JSON.
 - `rav_idp_get_document_fidelity`: runs RaV-IDP and returns document-level fidelity metrics.
 - `analyse`: runs Python/pandas analysis code inside an E2B sandbox.
-- **Data tools** (10): `fetch_dataset`, `save_dataset`, `list_datasets`, `read_dataset`, `summarise_dataset`,
+- **Data tools** (11): `import_file`, `fetch_dataset`, `save_dataset`, `list_datasets`, `read_dataset`, `summarise_dataset`,
   `series_statistics`, `draw_chart`, `create_workbook`, `open_workbook`, `download_workbook` - see
   [Data Tools](#data-tools) below.
 - `calculate`: safe mathematical expression evaluator.
@@ -65,6 +65,11 @@ Tables that stay on the server, so that a model passes on a name and not thousan
 - `draw_chart` returns the chart as data (`line`, `area`, `bar`, `scatter`); the client draws it.
 - `create_workbook` writes tables to an Excel file for the Excel tools; `download_workbook` returns it as base64.
 - `analyse` finds the tables named in `datasets` as CSV files in its sandbox.
+
+- `import_file` puts an uploaded CSV or Excel file (base64) into a workspace; for the application, not for a model.
+
+Excel files with links to other files, macros, data connections or formulas such as `WEBSERVICE` are read as tables only
+and never opened in LibreOffice. The Excel tools refuse formulas that load from other files or addresses.
 
 Every tool takes a `workspace_id`. **The application must set it** and must not leave it to the model: it separates the users.
 This server has no sign-in, so keep it on a private address.
