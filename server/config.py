@@ -30,5 +30,10 @@ class Settings(BaseSettings):
     e2b_api_key: str = ""
     e2b_analysis_timeout_seconds: int = 300
 
+    # Excel tools: live LibreOffice UNO engine + workbook session management.
+    excel_soffice_binary: str = "soffice"
+    excel_storage_root: Path = Path(".mcp-data/excel")
+    excel_session_idle_timeout_seconds: int = 900
+
 
 settings = Settings()
