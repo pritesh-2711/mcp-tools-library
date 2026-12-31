@@ -10,6 +10,9 @@ added here without coupling their implementation to the main API process.
 - `rav_idp_process_and_ingest`: runs RaV-IDP on a local document and writes entity records to JSON.
 - `rav_idp_get_document_fidelity`: runs RaV-IDP and returns document-level fidelity metrics.
 - `analyse`: runs Python/pandas analysis code inside an E2B sandbox.
+- **Data tools** (10): `fetch_dataset`, `save_dataset`, `list_datasets`, `read_dataset`, `summarise_dataset`,
+  `series_statistics`, `draw_chart`, `create_workbook`, `open_workbook`, `download_workbook` - see
+  [Data Tools](#data-tools) below.
 - `calculate`: safe mathematical expression evaluator.
 - `web_search`: Tavily-backed web search.
 - `fetch_webpage`: simple readable-text extraction for webpages.
@@ -48,8 +51,25 @@ Set these values in `.env` or the process environment:
 - `RAV_IDP_MODE`: `full`, `gate_only`, or `no_rav`.
 - `RAV_IDP_OUTPUT_DIR`: where RaV-IDP JSON outputs are written.
 - `E2B_API_KEY`: required for `analyse`.
+- `DATA_STORAGE_ROOT`: where tables are kept. A workspace is removed 14 days after its last use.
 - `EXCEL_SOFFICE_BINARY`, `EXCEL_STORAGE_ROOT`, `EXCEL_SESSION_IDLE_TIMEOUT_SECONDS`:
   see [Excel Tools](#excel-tools).
+
+## Data Tools
+
+Tables that stay on the server, so that a model passes on a name and not thousands of numbers.
+
+- `fetch_dataset` reads CSV, JSON, Excel and HTML tables from public addresses only (every redirect is checked), up to 40 MB.
+- `summarise_dataset`: high, low, first, last, average, sum or count per day, week, month, quarter or year.
+- `series_statistics`: growth, growth per year and deepest fall of several series over the same days.
+- `draw_chart` returns the chart as data (`line`, `area`, `bar`, `scatter`); the client draws it.
+- `create_workbook` writes tables to an Excel file for the Excel tools; `download_workbook` returns it as base64.
+- `analyse` finds the tables named in `datasets` as CSV files in its sandbox.
+
+Every tool takes a `workspace_id`. **The application must set it** and must not leave it to the model: it separates the users.
+This server has no sign-in, so keep it on a private address.
+
+Tools run in threads (`server/threads.py`), so one slow tool does not block the others. Excel tools run one after another.
 
 ## Excel Tools
 

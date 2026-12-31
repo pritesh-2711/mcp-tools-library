@@ -18,17 +18,29 @@ holds engine state, even though the MCP server process does, internally.
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 from . import charts, formatting, formulas, forecast, macros, pivots, profiling, whatif  # noqa: F401
 from .contracts import ToolSpec, coerce_arguments, get_registry
+from .runtime import EXCEL_LOCK
+
+
+def _one_at_a_time(func: Callable[..., Any]) -> Callable[..., Any]:
+    @functools.wraps(func)
+    def call(*args: Any, **kwargs: Any) -> Any:
+        with EXCEL_LOCK:
+            return func(*args, **kwargs)
+
+    return call
 
 
 def register_excel_tools(mcp: FastMCP) -> None:
     for spec in get_registry().values():
-        mcp.tool(name=spec.name)(spec.func)
+        mcp.tool(name=spec.name)(_one_at_a_time(spec.func))
 
 
 def list_tool_specs() -> list[dict[str, Any]]:

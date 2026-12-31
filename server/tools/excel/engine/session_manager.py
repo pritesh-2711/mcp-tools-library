@@ -117,8 +117,8 @@ class WorkbookSessionManager:
             evicted.append(workbook_id)
         return evicted
 
-    def close_all(self) -> None:
+    def close_all(self, *, save: bool = False) -> None:
         with self._lock:
             workbook_ids = list(self._sessions.keys())
         for workbook_id in workbook_ids:
-            self.close(workbook_id, save=False)
+            self.close(workbook_id, save=save)
