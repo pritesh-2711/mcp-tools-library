@@ -7,15 +7,17 @@ added here without coupling their implementation to the main API process.
 
 ## Current Tools
 
-- `rav_idp_process_and_ingest`: runs RaV-IDP on a local document and writes entity records to JSON.
-- `rav_idp_get_document_fidelity`: runs RaV-IDP and returns document-level fidelity metrics.
+- **Document and picture tools**: read, write, change and convert PDF, Word, PowerPoint, text and CSV files, and find
+  pictures - see [Document Tools](#document-tools) below.
+- `rav_idp_process_and_ingest`, `rav_idp_get_document_fidelity`: RaV-IDP on a local document. Only offered if its
+  packages are installed here.
 - `analyse`: runs Python/pandas analysis code inside an E2B sandbox.
 - **Data tools** (11): `import_file`, `fetch_dataset`, `save_dataset`, `list_datasets`, `read_dataset`, `summarise_dataset`,
   `series_statistics`, `draw_chart`, `create_workbook`, `open_workbook`, `download_workbook` - see
   [Data Tools](#data-tools) below.
 - `calculate`: safe mathematical expression evaluator.
 - `web_search`: Tavily-backed web search.
-- `fetch_webpage`: simple readable-text extraction for webpages.
+- `fetch_webpage`: readable text of a page, PDF or Office file, with the files it links to. Public addresses only.
 - **Excel tools** (34 tools across `formatting`, `formulas`, `pivots`, `charts`,
   `macros`, `whatif`, `forecast`, plus read-only profiling primitives) - see
   [Excel Tools](#excel-tools) below.
@@ -48,12 +50,31 @@ mcp dev mcp_server.py
 Set these values in `.env` or the process environment:
 
 - `TAVILY_API_KEY`: required for `web_search`.
+- `RAV_IDP_PYTHON`: optional; Python of an environment that has the packages of RaV-IDP, for `extract_with_check`.
 - `RAV_IDP_MODE`: `full`, `gate_only`, or `no_rav`.
 - `RAV_IDP_OUTPUT_DIR`: where RaV-IDP JSON outputs are written.
 - `E2B_API_KEY`: required for `analyse`.
 - `DATA_STORAGE_ROOT`: where tables are kept. A workspace is removed 14 days after its last use.
 - `EXCEL_SOFFICE_BINARY`, `EXCEL_STORAGE_ROOT`, `EXCEL_SESSION_IDLE_TIMEOUT_SECONDS`:
   see [Excel Tools](#excel-tools).
+
+## Document Tools
+
+`server/tools/documents/`. A document is kept in the workspace under its name.
+
+| Tools | What they do |
+|---|---|
+| `open_document`, `list_documents`, `read_pages`, `find_in_document` | Open a file from the web and read it page by page, with tables. Scans are read with OCR (English and Hindi) |
+| `create_document`, `create_presentation`, `edit_document`, `convert_document`, `combine_pdf`, `export_csv` | Write `.docx`, `.pdf`, `.md`, `.txt`, `.pptx` and `.csv` |
+| `find_document_pictures`, `find_web_pictures`, `search_pictures`, `crop_picture` | Find pictures; each gets a number such as `p7` |
+| `extract_with_check` | A second reading of a PDF with RaV-IDP. Only offered with `RAV_IDP_PYTHON` |
+| `import_document`, `document_pages`, `get_picture`, `picture_sheet`, `download_file` | For the application, not for a model |
+
+Needed on the computer: LibreOffice Impress for `.ppt` and for PDFs of slides, **LibreOffice Writer** for `.doc` and for PDFs
+that look like the `.docx`, Tesseract with `eng` and `hin` for scans. The Dockerfile installs them. LibreOffice runs with
+a profile of its own: no macros, no links, no network, and without the keys of this server.
+
+Requests can have 72 MB, so that uploads up to 50 MB fit in as base64.
 
 ## Data Tools
 

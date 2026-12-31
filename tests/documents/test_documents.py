@@ -374,3 +374,9 @@ def test_the_check_is_offered_only_if_it_can_run(monkeypatch) -> None:
     monkeypatch.setattr(settings, "rav_idp_python", shutil.which("python3"))
     assert "extract_with_check" in names()
     checked.python.cache_clear()
+
+
+def test_large_uploads_fit_into_one_request():
+    from server.app import mcp
+
+    assert mcp.settings.max_request_body_size > 50 * 2**20 * 4 / 3
